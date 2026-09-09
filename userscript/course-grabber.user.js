@@ -407,7 +407,7 @@
                 if (error.status === 401) {
                     alert('选课会话已过期，请重置会话后再试');
                 }
-                message.textContent = `${error.message || error}${this.courses.length ? '（保留上次课表）' : ''}`;
+                message.textContent = `${this.courses.length ? '已展示上次获取的课表 · ' : ''}${error.message || error}`;
             } finally {
                 button.disabled = false;
                 this.panel.removeAttribute('aria-busy');
