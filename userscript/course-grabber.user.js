@@ -578,7 +578,7 @@
             const studentIdText = STATE.studentId ? STATE.studentId : '未捕获';
             if (studentIdEl) {
                 if (STATE.courses.some(course => ExecutionEngine.isCourseInfoIncomplete(course))) {
-                    studentIdEl.textContent = '会话已过期';
+                    studentIdEl.textContent = '课程信息获取异常';
                 } else {
                     studentIdEl.textContent = 'ID: ' + studentIdText;
                 }
