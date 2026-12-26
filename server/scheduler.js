@@ -17,7 +17,6 @@ class Scheduler {
   constructor(options = {}) {
     this.logger = options.logger || console;
     this.baseUrl = options.baseUrl || DEFAULT_BASE_URL;
-    this.captchaRecordsPath = options.captchaRecordsPath || '';
 
     this.agent = new Agent({
       keepAliveTimeout: 10,
@@ -26,10 +25,7 @@ class Scheduler {
       pipelining: 1,
     });
 
-    this.captcha = new CaptchaEngine({
-      logger: this.logger,
-      captchaRecordsUrl: process.env.CAPTCHA_RECORDS_URL,
-    });
+    this.captcha = new CaptchaEngine({ logger: this.logger });
 
     this.state = {
       running: false,
@@ -86,7 +82,7 @@ class Scheduler {
       ]),
     );
 
-    this._job = {
+    const job = {
       studentId: String(payload.studentId),
       turnId: String(payload.turnId),
       headers: this._normalizeHeaders(payload.headers, payload.cookie),
@@ -97,7 +93,7 @@ class Scheduler {
       courseStates,
     };
 
-    this.state.running = true;
+    this._job = job;
     this.state.courses = courses.map((course) => course.lessonAssoc);
     this.state.courseStates = courseStates;
     this.state.rps = 0;
@@ -108,26 +104,20 @@ class Scheduler {
     this._workerLaunchPromises = [];
 
     try {
+      if (!job.skipCaptcha) {
+        await this.captcha.loadRecords(job.abortController.signal);
+        job.abortController.signal.throwIfAborted();
+      }
+
+      this.state.running = true;
       this._startRpsMeter();
-
-      if (!this._job.skipCaptcha) {
-        try {
-          await this.captcha.loadRecords(this.captchaRecordsPath);
-        } catch (error) {
-          if (!this.captcha.hasRecords()) {
-            const loadError = new Error(`captcha records unavailable: ${error.message}`);
-            loadError.fatalCode = 'CAPTCHA_RECORDS_UNAVAILABLE';
-            throw loadError;
-          }
-          this.logger.warn({ err: error }, 'failed to refresh captcha records, fallback to cached records');
-        }
-
+      if (!job.skipCaptcha) {
         this._captchaLoopPromise = this.captcha
           .captchaLoop({
-            studentId: this._job.studentId,
-            turnId: this._job.turnId,
-            request: (method, path, body) => this._apiRequest(this._job, method, path, body),
-            isRunning: () => this.state.running && !this._job?.abortController.signal.aborted,
+            studentId: job.studentId,
+            turnId: job.turnId,
+            request: (method, path, body) => this._apiRequest(job, method, path, body),
+            isRunning: () => this.state.running && !job.abortController.signal.aborted,
             onVerified: () => this._grantOneCaptchaPermit(),
             onIterationError: (error) => {
               if (!this._isAbortError(error)) {
@@ -143,18 +133,23 @@ class Scheduler {
           });
       }
 
-      this._spawnWorkers(this._job);
+      this._spawnWorkers(job);
 
       this.logger.info(
         {
           courseCount: courses.length,
           concurrency,
           workerCount: this.state.workers.length,
-          skipCaptcha: this._job.skipCaptcha,
+          skipCaptcha: job.skipCaptcha,
         },
         'scheduler started',
       );
     } catch (error) {
+      if (job.abortController.signal.aborted || this._job !== job) {
+        const cancelled = new Error('任务启动已取消');
+        cancelled.statusCode = 409;
+        throw cancelled;
+      }
       const fatalCode = error?.fatalCode || 'SCHEDULER_START_FAILED';
       this._setFatalError(fatalCode, error?.message || 'scheduler failed to start');
       await this.stop({ preserveFatalError: true });

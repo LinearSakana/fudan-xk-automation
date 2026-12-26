@@ -16,7 +16,6 @@ function buildServer() {
   const scheduler = new Scheduler({
     logger: fastify.log,
     baseUrl: process.env.XK_BASE_URL || 'https://xk.fudan.edu.cn',
-    captchaRecordsPath: process.env.CAPTCHA_RECORDS_PATH || '',
   });
 
   // Minimal CORS support for userscript -> localhost calls.
@@ -29,7 +28,10 @@ function buildServer() {
     }
   });
 
+  let shutdownError;
+  let shutdownTimer;
   fastify.post('/start', async (request, reply) => {
+    if (shutdownError) throw shutdownError;
     const payload = request.body || {};
     await scheduler.start(payload);
     return reply.send({ ok: true });
@@ -57,12 +59,28 @@ function buildServer() {
   });
 
   fastify.setErrorHandler((error, _request, reply) => {
-    fastify.log.error({ err: error }, 'request failed');
+    if (error.fatalCode === 'CAPTCHA_RECORDS_UNAVAILABLE') {
+      if (!shutdownError) {
+        shutdownError = error;
+        console.error(
+          `\n验证码 LUT 加载失败（已重试 2 次）：${error.detail}\n` +
+          '请在项目根目录的 .env 或启动终端中设置 CAPTCHA_RECORDS_PATH，' +
+          '检查目录中的六个 JSON 文件后重启服务。服务将在 10 秒后退出。\n',
+        );
+        shutdownTimer = setTimeout(() => {
+          if (require.main === module) process.exitCode = 1;
+          fastify.close();
+        }, 10_000);
+      }
+    } else {
+      fastify.log.error({ err: error }, 'request failed');
+    }
     const statusCode = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
     return reply.status(statusCode).send({ ok: false, error: error.message });
   });
 
   fastify.addHook('onClose', async () => {
+    clearTimeout(shutdownTimer);
     await scheduler.stop();
   });
 

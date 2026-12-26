@@ -33,9 +33,3 @@ The server listens on `http://127.0.0.1:30522` by default.
 ### Captcha
 
 Captcha solving is lookup-based: `(imgIndex, posIndex) → moveEndX`.
-
-Records are fetched from the maintainer's personal server by default:
-
-`https://tempfile.char.moe/course-grabber/FudanCourseGrabber/captchaRecords/`
-
-Each `<imgIndex>.json` maps `posIndex` to `moveEndX`. Set `CAPTCHA_RECORDS_PATH` to use local records instead. **Availability of the default source is not guaranteed.**
