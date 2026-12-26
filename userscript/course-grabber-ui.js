@@ -1,5 +1,5 @@
-// @version      0.3
-// @compatible   course-grabber.user.js >= 0.3.3
+// @version      0.4
+// @compatible   course-grabber.user.js >= 0.4.0
 // @description  UI resources loaded by course-grabber.user.js via @require.
 
 (function (global) {
@@ -63,6 +63,7 @@
                     color: #4a5568;
                 ">
                     <p>初次见面，先确认一下本地服务是否正常运行（默认地址为 <code>127.0.0.1:30522</code>）</p>
+                    <p>需要验证码时，请先准备本地 LUT。页面顶部的提示会说明目录或数据问题。</p>
                     <p>出现下列情况，需要<b>重置会话，并手动发起一次选课操作</b>：</p>
                     <ol style="padding-left: 22px;">
                         <li>首次打开或长时间未使用选课页面</li>

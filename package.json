@@ -1,10 +1,10 @@
 {
   "name": "fudan-xk-automation",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "type": "commonjs",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.18.1"
   },
   "scripts": {
     "start:server": "node server/server.js"
