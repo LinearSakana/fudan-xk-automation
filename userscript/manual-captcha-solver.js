@@ -7,7 +7,7 @@
         return console.error('请使用桌面版 Chrome 或 Edge，在 HTTPS 选课页面的控制台中运行。');
     }
 
-    // Same sorted position ID fingerprints as server/captcha-records.js.
+    // Same sorted position ID fingerprints as server/captcha.js.
     const hashes = {
         '3437e4cb-a995-4fae-aeea-14174abc0d6a': 'oIm7p+TA0dBW/r719A3Le/zpxJBn+C1lXjl1wUUMHpg=',
         '393c5000-304d-4d2d-9ce1-3db6345e0a6b': 'xwI6qxaWgmn5FkhnZFd/pZkGVvopFkQ+IFZI37/v6a0=',
