@@ -240,28 +240,35 @@
         const hasBody = payload != null && method !== 'GET' && method !== 'HEAD';
         const requestHeaders = new Headers(headers);
         if (hasBody && !requestHeaders.has('Content-Type')) requestHeaders.set('Content-Type', 'application/json');
-        const response = await fetch(url, {
-            method,
-            headers: requestHeaders,
-            body: hasBody ? JSON.stringify(payload) : undefined,
-        });
+        const isLocal = baseUrl === SERVER_BASE_URL;
+        let response;
+        try {
+            response = await fetch(url, {
+                method,
+                headers: requestHeaders,
+                body: hasBody ? JSON.stringify(payload) : undefined,
+            });
+        } catch (cause) {
+            if (!isLocal) throw cause;
+            const error = new Error('无法连接本地服务', {cause});
+            error.code = 'SERVER_UNREACHABLE';
+            throw error;
+        }
+
         let parsed;
         try {
             parsed = await response.json();
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                throw new TypeError('API 响应必须是 JSON 对象');
+            }
         } catch (cause) {
-            const error = new Error(`API 返回了无效 JSON - ${method} ${url} - HTTP ${response.status}`);
-            error.cause = cause;
+            const error = new Error(`API 响应无效 - ${method} ${url} - HTTP ${response.status}`, {cause});
             error.name = 'ProtocolError';
+            error.code = 'INVALID_RESPONSE';
             error.status = response.status;
             throw error;
         }
-        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            const error = new Error(`API 响应必须是 JSON 对象 - ${method} ${url} - HTTP ${response.status}`);
-            error.name = 'ProtocolError';
-            error.status = response.status;
-            throw error;
-        }
-        if (!response.ok) {
+        if (!response.ok || (isLocal && parsed.ok === false)) {
             const serverMessage = parsed?.error || parsed?.message;
             const message = [
                 serverMessage || 'API 请求失败',
@@ -272,11 +279,34 @@
             error.status = response.status;
             error.statusText = response.statusText;
             error.data = parsed;
+            error.code = parsed.code;
             error.method = method;
             error.url = url;
             throw error;
         }
         return parsed;
+    }
+
+    const SERVER_ERROR_MESSAGES = {
+        CAPTCHA_RECORDS_UNAVAILABLE: '找不到或无法读取本地验证码 LUT，请检查目录后重启服务',
+        CAPTCHA_RECORDS_EMPTY: '本地验证码 LUT 为空，请先采集有效位移',
+        CAPTCHA_LOOP_CRASH: '验证码处理异常，任务已停止，请检查本地服务日志',
+        SCHEDULER_START_FAILED: '任务启动失败，请检查本地服务日志',
+        INVALID_REQUEST: '本地服务拒绝了请求，请检查会话和课程设置',
+        SCHEDULER_CONFLICT: '任务状态已改变，请刷新后重试',
+        INTERNAL_ERROR: '本地服务内部错误，请查看服务端日志',
+        SERVER_UNREACHABLE: '无法连接本地服务，请确认服务已启动',
+        INVALID_RESPONSE: '本地服务响应格式异常，请检查端口和服务版本',
+    };
+
+    function showServerError(error) {
+        const {code, message} = error;
+        const fallback = error.status ? `本地服务请求失败（HTTP ${error.status}）` : '本地服务请求失败';
+        const text = Object.hasOwn(SERVER_ERROR_MESSAGES, code)
+            ? SERVER_ERROR_MESSAGES[code]
+            : error.data?.error || (error.status ? fallback : message) || fallback;
+        UI_ASSETS.showToast(String(text).slice(0, 120), 'error');
+        console.warn('[选课助手] 本地服务异常', error);
     }
 
     function showFirstRunNotice() {
@@ -405,7 +435,7 @@
                 UI.render();
             } catch (error) {
                 if (error.status === 401) {
-                    alert('选课会话已过期，请重置会话后再试');
+                    UI_ASSETS.showToast('选课会话已过期，请重置会话后再试', 'error');
                 }
                 message.textContent = `${this.courses.length ? '已展示上次获取的课表 · ' : ''}${error.message || error}`;
             } finally {
@@ -755,7 +785,7 @@
                     try {
                         await ExecutionEngine.runCommand(() => ExecutionEngine.toggleCoursePause(course.lessonAssoc, course.status !== 'paused'));
                     } catch (error) {
-                        alert(`课程状态切换失败: ${error.message || error}`);
+                        showServerError(error);
                     }
                     return;
                 }
@@ -816,7 +846,7 @@
                         await ExecutionEngine.runCommand(() => ExecutionEngine.start());
                     }
                 } catch (error) {
-                    alert(`请求本地服务失败: ${error.message || error}`);
+                    showServerError(error);
                 }
             });
 
@@ -828,7 +858,7 @@
             });
             this.elements['clear-btn'].addEventListener('click', () => {
                 if (STATE.isGrabbing) {
-                    alert('请先停止抢课！');
+                    UI_ASSETS.showToast('请先停止抢课');
                     return;
                 }
                 if (confirm('确定要清空所有意向课程吗？')) {
@@ -837,7 +867,7 @@
             });
             this.elements['reset-btn'].addEventListener('click', () => {
                 if (STATE.isGrabbing) {
-                    alert('请先停止抢课！');
+                    UI_ASSETS.showToast('请先停止抢课');
                     return;
                 }
                 SessionStore.reset();
@@ -845,11 +875,11 @@
             });
             this.elements['import-btn'].addEventListener('click', () => {
                 if (STATE.isGrabbing) {
-                    alert('请先停止抢课！');
+                    UI_ASSETS.showToast('请先停止抢课');
                     return;
                 }
                 SettingsStore.update({isImporting: true});
-                alert('导入模式已开启！请在选课页面进行一次翻页或筛选操作，脚本即自动捕获当前页所有课程');
+                UI_ASSETS.showToast('导入模式已开启，翻页或筛选即可导入当前页课程');
             });
         }
     };
@@ -1063,6 +1093,7 @@
     // --- 抢课执行引擎 ---
     const ExecutionEngine = {
         pollGeneration: 0,
+        lastStatusError: null,
         pollTimers: new Set(),
         serverStatusRevision: 0,
         isCommandPending: false,
@@ -1235,13 +1266,9 @@
             const serverError = status?.error;
             if (!serverError || typeof serverError !== 'object') return false;
 
-            const code = String(serverError.code || 'SERVER_FATAL_ERROR');
-            const message = String(serverError.message || '未知严重错误');
-            const at = serverError.at ? `\n时间: ${serverError.at}` : '';
-            const noticeKey = `${code}|${message}|${serverError.at || ''}`;
-
+            const noticeKey = [serverError.code, serverError.message, serverError.at].join('|');
             if (STATE.serverErrorNoticeKey !== noticeKey) {
-                alert(`本地服务发生严重错误，抢课已终止 \n[${code}] ${message}${at}`);
+                showServerError(serverError);
                 STATE.serverErrorNoticeKey = noticeKey;
             }
 
@@ -1271,11 +1298,11 @@
         async start() {
             this.serverStatusRevision++;
             if (!STATE.studentId || !STATE.turnId || Object.keys(STATE.headers).length === 0) {
-                alert('选课会话信息不完整，请先在网页上进行一次手动选课操作');
+                UI_ASSETS.showToast('缺少选课会话，请先在页面上手动选课一次', 'error');
                 return;
             }
             if (STATE.courses.length === 0) {
-                alert('意向课程列表为空！');
+                UI_ASSETS.showToast('请先添加意向课程', 'error');
                 return;
             }
 
@@ -1291,7 +1318,7 @@
             const courses = getCoursePayload();
             const runnableCount = courses.filter(course => !course.isPaused).length;
             if (runnableCount === 0) {
-                alert('没有可执行课程（可能全部已暂停），请检查课程列表');
+                UI_ASSETS.showToast('没有可执行的课程，请检查暂停状态', 'error');
                 UI.render();
                 return;
             }
@@ -1308,6 +1335,7 @@
 
             STATE.serverErrorNoticeKey = '';
             await requestApi('/start', 'POST', payload);
+            UI_ASSETS.dismissToast();
             STATE.isGrabbing = true;
             this.startPolling();
             UI.render();
@@ -1337,8 +1365,19 @@
         },
         async pollGrabStatus(generation = this.pollGeneration) {
             const revision = this.serverStatusRevision;
-            const status = await requestApi('/status', 'GET');
-            if (generation !== this.pollGeneration || revision !== this.serverStatusRevision) return;
+            const isCurrent = () => generation === this.pollGeneration && revision === this.serverStatusRevision;
+            let status;
+            try {
+                status = await requestApi('/status');
+            } catch (error) {
+                if (!isCurrent()) return;
+                const key = error.code || error.message;
+                if (key !== this.lastStatusError) showServerError(error);
+                this.lastStatusError = key;
+                return;
+            }
+            if (!isCurrent()) return;
+            this.lastStatusError = null;
             this.syncCoursesFromServer(status?.courses);
             if (this.handleServerError(status)) {
                 UI.render();
@@ -1354,6 +1393,7 @@
         },
         startPolling() {
             this.stopPolling();
+            this.lastStatusError = null;
             const generation = this.pollGeneration;
             const poll = async (method, delay, label) => {
                 try {
@@ -1418,7 +1458,7 @@
                 }
                 UI.render();
             }).catch(error => {
-                console.warn('[选课助手] 无法连接本地服务:', error.message || error);
+                if (revision === ExecutionEngine.serverStatusRevision) showServerError(error);
             });
         };
         if (document.readyState === 'loading') {

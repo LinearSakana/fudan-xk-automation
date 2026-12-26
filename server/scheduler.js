@@ -150,8 +150,8 @@ class Scheduler {
         cancelled.statusCode = 409;
         throw cancelled;
       }
-      const fatalCode = error?.fatalCode || 'SCHEDULER_START_FAILED';
-      this._setFatalError(fatalCode, error?.message || 'scheduler failed to start');
+      error.fatalCode ||= 'SCHEDULER_START_FAILED';
+      this._setFatalError(error.fatalCode, error?.message || 'scheduler failed to start');
       await this.stop({ preserveFatalError: true });
       throw error;
     }

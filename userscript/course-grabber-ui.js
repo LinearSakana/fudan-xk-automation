@@ -5,7 +5,27 @@
 (function (global) {
     'use strict';
 
+    let toastTimer;
+
+    function dismissToast() {
+        clearTimeout(toastTimer);
+        document.getElementById('grabber-toast')?.remove();
+    }
+
+    function showToast(message, type = 'info') {
+        dismissToast();
+        const toast = document.createElement('div');
+        toast.id = 'grabber-toast';
+        toast.dataset.type = type;
+        toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+        toast.textContent = message;
+        document.body.appendChild(toast);
+        toastTimer = setTimeout(dismissToast, type === 'error' ? 6500 : 4000);
+    }
+
     global.CourseGrabberUIAssets = Object.freeze({
+        showToast,
+        dismissToast,
         firstRunNotice: `
         <div style="
             position: fixed;
@@ -120,6 +140,43 @@
                 </div>
             `,
         styles: `
+                #grabber-toast {
+                    position: fixed;
+                    z-index: 2147483647;
+                    top: max(20px, env(safe-area-inset-top));
+                    left: 50%;
+                    transform: translateX(-50%);
+                    width: max-content;
+                    max-width: min(560px, calc(100vw - 32px));
+                    box-sizing: border-box;
+                    display: flex;
+                    align-items: center;
+                    gap: 10px;
+                    padding: 10px 20px 10px 14px;
+                    border: 1px solid #bee3f8;
+                    border-radius: 999px;
+                    background: #ebf8ff;
+                    color: #2b6cb0;
+                    box-shadow: 0 6px 24px rgba(26, 54, 93, .14);
+                    font: 600 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+                    overflow-wrap: anywhere;
+                    pointer-events: none;
+                    animation: grabber-toast-enter .18s ease-out;
+                }
+                #grabber-toast::before {
+                    content: 'i';
+                    flex: none;
+                    width: 20px;
+                    border-radius: 50%;
+                    background: #2b6cb0;
+                    color: #fff;
+                    text-align: center;
+                    font: bold 14px/20px sans-serif;
+                }
+                #grabber-toast[data-type="error"] { color: #9b2c2c; background: #fff5f5; border-color: #fed7d7; }
+                #grabber-toast[data-type="error"]::before { content: '!'; background: #c53030; }
+                @keyframes grabber-toast-enter { from { opacity: 0; transform: translate(-50%, -6px); } }
+                @media (prefers-reduced-motion: reduce) { #grabber-toast { animation: none; } }
                 #grabber-panel, #grabber-timetable { position: fixed; top: 80px; right: 20px; width: 320px; background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 16px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.1), 0 2px 8px rgba(0, 0, 0, 0.05); z-index: 9999; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 14px; overflow: hidden; transition: box-shadow 0.3s ease; display: flex; flex-direction: column; }
                 #grabber-timetable { top: 80px; left: max(8px, calc(50vw - 360px)); right: auto; width: min(640px, calc(100vw - 16px)); min-width: min(400px, calc(100vw - 16px)); height: min(650px, calc(100dvh - 96px)); max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); box-sizing: border-box; }
                 #grabber-timetable[hidden] { display: none; }

@@ -6,6 +6,11 @@ const { Scheduler } = require('./scheduler');
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 30522);
 
+const REQUEST_ERROR_CODES = {
+  400: 'INVALID_REQUEST',
+  409: 'SCHEDULER_CONFLICT',
+};
+
 function buildServer() {
   const fastify = Fastify({
     logger: {
@@ -38,7 +43,7 @@ function buildServer() {
   });
 
   fastify.post('/stop', async (_request, reply) => {
-    const result = await scheduler.stop();
+    const result = await scheduler.stop({ preserveFatalError: Boolean(shutdownError) });
     return reply.send({ ok: true, removedCourses: result.removedCourses || [] });
   });
 
@@ -76,7 +81,8 @@ function buildServer() {
       fastify.log.error({ err: error }, 'request failed');
     }
     const statusCode = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
-    return reply.status(statusCode).send({ ok: false, error: error.message });
+    const code = error.fatalCode || REQUEST_ERROR_CODES[statusCode] || error.code || 'INTERNAL_ERROR';
+    return reply.status(statusCode).send({ ok: false, code, error: error.message });
   });
 
   fastify.addHook('onClose', async () => {
